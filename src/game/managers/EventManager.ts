@@ -54,9 +54,10 @@ abstract class GameEvent {
 }
 
 /**
- * An event that is executed repeatedly after a certain delay.
+ * An event that is executed once after a certain delay.
+ * Can be restarted by calling {@link GameTimeoutEvent.resetTimeCreated}.
  */
-class GameIntervalEvent extends GameEvent {
+class GameTimeoutEvent extends GameEvent {
     /**
      * The delay before the event triggers, in milliseconds.
      * If the delay is less than the time between frames, it will trigger at most once every frame.
@@ -80,7 +81,12 @@ class GameIntervalEvent extends GameEvent {
      * Created automatically when the event is added to the event manager.
      * @default performance.now()
      */
-    public lastIntervalTime: number;
+    public timeLastExecuted: number;
+
+    /**
+     * The {@link GameTimeoutEventEndBehavior} of the event which determines what happens after the event triggers.
+     */
+    public endBehavior: GameTimeoutEventEndBehavior;
 
     /**
      * Creates a new interval event with a dynamic delay.
@@ -88,33 +94,97 @@ class GameIntervalEvent extends GameEvent {
      * @param delaySupplier - A function that returns the delay before the event triggers, in milliseconds.
      * @param callback - The callback function to execute when the event triggers.
      */
-    constructor(id: string, delaySupplier: () => number, callback: (dt: number) => void);
+    constructor(
+        id: string,
+        delaySupplier: () => number,
+        callback: (dt: number) => void,
+        endBehavior?: GameTimeoutEventEndBehavior,
+    );
     /**
      * Creates a new interval event with a static delay.
      * @param id - The name / identifier of the event.
      * @param delay - The delay before the event triggers, in milliseconds.
      * @param callback - The callback function to execute when the event triggers.
      */
-    constructor(id: string, delay: number, callback: (dt: number) => void);
+    constructor(id: string, delay: number, callback: (dt: number) => void, endBehavior?: GameTimeoutEventEndBehavior);
 
-    constructor(id: string, delayOrSupplier: number | (() => number), callback: (dt: number) => void) {
+    constructor(
+        id: string,
+        delayOrSupplier: number | (() => number),
+        callback: (dt: number) => void,
+        endBehavior: GameTimeoutEventEndBehavior = GameTimeoutEventEndBehavior.removeAfterTrigger,
+    ) {
         super(id, callback);
         this.delay = delayOrSupplier;
-        this.lastIntervalTime = performance.now();
+        this.timeLastExecuted = performance.now();
+        this.endBehavior = endBehavior;
+    }
+
+    /**
+     * Resets the time the event was created to the current time.
+     * This is useful for restarting the timeout event without removing and re adding it to the event manager.
+     */
+    public resetTimeCreated(): void {
+        this.timeLastExecuted = performance.now();
+    }
+
+    /**
+     * Pauses the event, preventing it from triggering until {@link resetTimeCreated} is called.
+     */
+    public pause(): void {
+        this.timeLastExecuted = Infinity;
+    }
+
+    /**
+     * @returns True if the event is paused, false otherwise.
+     */
+    public isPaused(): boolean {
+        return this.timeLastExecuted === Infinity;
+    }
+
+    /**
+     * Gets the time until the next trigger of the event.
+     * @param currentTime - The current time.
+     * @returns The time until the next trigger, in milliseconds.
+     */
+    public getTimeUntilNextTrigger(currentTime: number = performance.now()): number {
+        return Math.max(0, this.delay - (currentTime - this.timeLastExecuted));
+    }
+
+    /**
+     * Gets the percentage of the delay that has passed since the last execution.
+     * @param currentTime - The current time.
+     * @returns The percentage of the delay that has passed, between 0 and 1.
+     */
+    public getPercentUntilNextTrigger(currentTime: number = performance.now()): number {
+        return Math.min(1, Math.max(0, (currentTime - this.timeLastExecuted) / this.delay));
+    }
+
+    public override trigger(dt: number, eventManagerContext: EventManager): void {
+        super.trigger(dt, eventManagerContext);
+
+        switch (this.endBehavior) {
+            case GameTimeoutEventEndBehavior.removeAfterTrigger:
+                eventManagerContext.removeEvent(this);
+                break;
+            case GameTimeoutEventEndBehavior.keepAfterTrigger:
+                // Prevents the event from triggering again until reset
+                this.timeLastExecuted = Infinity;
+                break;
+        }
     }
 
     public override shouldTrigger(currentTime: number): false | number {
-        if (currentTime - this.lastIntervalTime < this.delay) {
+        if (currentTime - this.timeLastExecuted < this.delay) {
             return false;
         }
 
-        const dt = currentTime - this.lastIntervalTime;
-        this.lastIntervalTime = currentTime;
+        const dt = currentTime - this.timeLastExecuted;
         return dt;
     }
 
     public override timeWarp(dt: number): void {
-        this.lastIntervalTime -= dt;
+        this.timeLastExecuted -= dt;
     }
 }
 
@@ -136,72 +206,27 @@ enum GameTimeoutEventEndBehavior {
 }
 
 /**
- * An event that is executed once after a certain delay.
+ * An event that is executed repeatedly after a certain delay.
+ * A special case of {@link GameTimeoutEvent} that automatically resets the time created after it triggers.
  */
-class GameTimeoutEvent extends GameEvent {
-    /**
-     * The delay before the event triggers, in milliseconds.
-     * @example
-     * 1000 // 1 second
-     * @default 0
-     */
-    public delay: number;
-
-    /**
-     * The time the event was created, in milliseconds.
-     * @default performance.now()
-     */
-    public timeCreated: number;
-
-    /**
-     * The {@link GameTimeoutEventEndBehavior} of the event which determines what happens after the event triggers.
-     */
-    public endBehavior: GameTimeoutEventEndBehavior;
-
-    constructor(
-        id: string,
-        delay: number,
-        callback: (dt: number) => void,
-        endBehavior: GameTimeoutEventEndBehavior = GameTimeoutEventEndBehavior.removeAfterTrigger,
-    ) {
-        super(id, callback);
-        this.delay = delay;
-        this.timeCreated = performance.now();
-        this.endBehavior = endBehavior;
+class GameIntervalEvent extends GameTimeoutEvent {
+    constructor(id: string, delayOrSupplier: number | (() => number), callback: (dt: number) => void) {
+        super(
+            id,
+            typeof delayOrSupplier === "function" ? delayOrSupplier : () => delayOrSupplier,
+            callback,
+            GameTimeoutEventEndBehavior.keepAfterTrigger,
+        );
     }
 
-    /**
-     * Resets the time the event was created to the current time.
-     * This is useful for restarting the timeout event without removing and re-adding it to the event manager.
-     */
-    public resetTimeCreated(): void {
-        this.timeCreated = performance.now();
-    }
+    public override trigger(dt: number): void {
+        this.callback(dt);
+        this.resetTimeCreated();
 
-    public override trigger(dt: number, eventManagerContext: EventManager): void {
-        super.trigger(dt, eventManagerContext);
+        // this.callback(dt);
 
-        switch (this.endBehavior) {
-            case GameTimeoutEventEndBehavior.removeAfterTrigger:
-                eventManagerContext.removeEvent(this);
-                break;
-            case GameTimeoutEventEndBehavior.keepAfterTrigger:
-                // Prevents the event from triggering again until reset
-                this.timeCreated = Infinity;
-                break;
-        }
-    }
-
-    public override shouldTrigger(currentTime: number): false | number {
-        if (currentTime - this.timeCreated >= this.delay) {
-            const dt = currentTime - this.timeCreated;
-            return dt;
-        }
-        return false;
-    }
-
-    public override timeWarp(dt: number): void {
-        this.timeCreated -= dt;
+        // // Instead of calling resetTimeCreated, add the delay to the timeLastExecuted to avoid any drift in timing
+        // this.timeLastExecuted = this.timeLastExecuted + this.delay;
     }
 }
 
@@ -560,5 +585,12 @@ class EventManager<TEvents extends string = string> {
     }
 }
 
-export { EventManager, EventManagerInternalEvents, GameEvent, GameIntervalEvent, GameTimeoutEvent };
+export {
+    EventManager,
+    EventManagerInternalEvents,
+    GameEvent,
+    GameIntervalEvent,
+    GameTimeoutEvent,
+    GameTimeoutEventEndBehavior,
+};
 export type { CallbackEvent, EventManagerConfig };
