@@ -1,5 +1,6 @@
 {
     "entryPoints": ["src/**/*.ts"],
+    "tsconfig": "./tsconfig.doc.json",
     "exclude": [
         "**/node_modules/**",
         "**/test/**",
@@ -9,7 +10,7 @@
         "src/game/index.ts",
         "src/game/hookGame.ts",
         "src/presets/index.ts",
-        "src/presets/hookPresets.ts",
+        "src/presets/hookPresets.ts"
     ],
-    "out": "./documentation/production/typedoc",
+    "out": "./documentation/production/typedoc"
 }
