@@ -38,7 +38,7 @@ export const EXP_LIMIT = 9e15; // If we're ABOVE this value, increase a layer. (
 
 export const LAYER_DOWN: number = Math.log10(9e15);
 
-const FIRST_NEG_LAYER = 1 / 9e15; // At layer 0, smaller non-zero numbers than this become layer 1 numbers with negative mag. After that the pattern continues as normal.
+export const FIRST_NEG_LAYER = 1 / 9e15; // At layer 0, smaller non-zero numbers than this become layer 1 numbers with negative mag. After that the pattern continues as normal.
 
 export const NUMBER_EXP_MAX = 308; // The largest exponent that can appear in a Number, though not all mantissas are valid here.
 
@@ -380,11 +380,19 @@ class Decimal {
     /**
      * Represents positive infinity.
      */
-    public static readonly dInf = Decimal.fromComponents_noNormalize(1, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY);
+    public static readonly dInf = Decimal.fromComponents_noNormalize(
+        1,
+        Number.POSITIVE_INFINITY,
+        Number.POSITIVE_INFINITY,
+    );
     /**
      * Represents negative infinity.
      */
-    public static readonly dNegInf = Decimal.fromComponents_noNormalize(-1, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY);
+    public static readonly dNegInf = Decimal.fromComponents_noNormalize(
+        -1,
+        Number.POSITIVE_INFINITY,
+        Number.POSITIVE_INFINITY,
+    );
     /**
      * Represents the largest value a JavaScript number can have, which is approximately 1.79 * 10^308.
      */
@@ -1200,7 +1208,12 @@ class Decimal {
      *
      * Identical to tetrate.
      */
-    public static iteratedexp(value: DecimalSource, height = 2, payload = Decimal.fromComponents_noNormalize(1, 0, 1), linear = false): Decimal {
+    public static iteratedexp(
+        value: DecimalSource,
+        height = 2,
+        payload = Decimal.fromComponents_noNormalize(1, 0, 1),
+        linear = false,
+    ): Decimal {
         return Decimal.fromValue_noAlloc(value).iteratedexp(height, payload, linear);
     }
 
@@ -1429,7 +1442,12 @@ class Decimal {
         priceRatio: DecimalSource,
         currentOwned: DecimalSource,
     ): Decimal {
-        return this.affordGeometricSeries_core(Decimal.fromValue_noAlloc(resourcesAvailable), Decimal.fromValue_noAlloc(priceStart), Decimal.fromValue_noAlloc(priceRatio), currentOwned);
+        return this.affordGeometricSeries_core(
+            Decimal.fromValue_noAlloc(resourcesAvailable),
+            Decimal.fromValue_noAlloc(priceStart),
+            Decimal.fromValue_noAlloc(priceRatio),
+            currentOwned,
+        );
     }
     /**
      * How much resource would it cost to buy (numItems) items if you already have currentOwned,
@@ -1442,7 +1460,12 @@ class Decimal {
         priceRatio: DecimalSource,
         currentOwned: DecimalSource,
     ): Decimal {
-        return this.sumGeometricSeries_core(numItems, Decimal.fromValue_noAlloc(priceStart), Decimal.fromValue_noAlloc(priceRatio), currentOwned);
+        return this.sumGeometricSeries_core(
+            numItems,
+            Decimal.fromValue_noAlloc(priceStart),
+            Decimal.fromValue_noAlloc(priceRatio),
+            currentOwned,
+        );
     }
     /**
      * If you're willing to spend 'resourcesAvailable' and want to buy something with additively
@@ -1456,7 +1479,12 @@ class Decimal {
         priceAdd: DecimalSource,
         currentOwned: DecimalSource,
     ): Decimal {
-        return this.affordArithmeticSeries_core(Decimal.fromValue_noAlloc(resourcesAvailable), Decimal.fromValue_noAlloc(priceStart), Decimal.fromValue_noAlloc(priceAdd), Decimal.fromValue_noAlloc(currentOwned));
+        return this.affordArithmeticSeries_core(
+            Decimal.fromValue_noAlloc(resourcesAvailable),
+            Decimal.fromValue_noAlloc(priceStart),
+            Decimal.fromValue_noAlloc(priceAdd),
+            Decimal.fromValue_noAlloc(currentOwned),
+        );
     }
     /**
      * How much resource would it cost to buy (numItems) items if you already have currentOwned,
@@ -1470,7 +1498,12 @@ class Decimal {
         priceAdd: DecimalSource,
         currentOwned: DecimalSource,
     ): Decimal {
-        return this.sumArithmeticSeries_core(Decimal.fromValue_noAlloc(numItems), Decimal.fromValue_noAlloc(priceStart), Decimal.fromValue_noAlloc(priceAdd), Decimal.fromValue_noAlloc(currentOwned));
+        return this.sumArithmeticSeries_core(
+            Decimal.fromValue_noAlloc(numItems),
+            Decimal.fromValue_noAlloc(priceStart),
+            Decimal.fromValue_noAlloc(priceAdd),
+            Decimal.fromValue_noAlloc(currentOwned),
+        );
     }
     /**
      * When comparing two purchases that cost (resource) and increase your resource/sec by (deltaRpS),
@@ -1484,7 +1517,11 @@ class Decimal {
         currentRpS: DecimalSource,
         deltaRpS: DecimalSource,
     ): Decimal {
-        return this.efficiencyOfPurchase_core(Decimal.fromValue_noAlloc(cost), Decimal.fromValue_noAlloc(currentRpS), Decimal.fromValue_noAlloc(deltaRpS));
+        return this.efficiencyOfPurchase_core(
+            Decimal.fromValue_noAlloc(cost),
+            Decimal.fromValue_noAlloc(currentRpS),
+            Decimal.fromValue_noAlloc(deltaRpS),
+        );
     }
 
     public static randomDecimalForTesting(maxLayers: number): Decimal {
@@ -2283,8 +2320,7 @@ class Decimal {
      */
     public ceil(): Decimal {
         if (this.mag < 0) {
-            if (this.sign === 1)
-                return Decimal.fromComponents_noNormalize(1, 0, 1); // The ceiling function called on something tiny like 10^10^-100 should return 1, since 10^10^-100 is still greater than 0
+            if (this.sign === 1) return Decimal.fromComponents_noNormalize(1, 0, 1); // The ceiling function called on something tiny like 10^10^-100 should return 1, since 10^10^-100 is still greater than 0
             else return Decimal.fromComponents_noNormalize(0, 0, 0);
         }
         if (this.sign === -1) return this.neg().floor().neg();
@@ -2386,7 +2422,11 @@ class Decimal {
             } else {
                 const magdiff = Math.pow(10, a.mag - Math.log10(b.mag));
                 const mantissa = b.sign + a.sign * magdiff;
-                return Decimal.fromComponents(Math.sign(mantissa), 1, Math.log10(b.mag) + Math.log10(Math.abs(mantissa)));
+                return Decimal.fromComponents(
+                    Math.sign(mantissa),
+                    1,
+                    Math.log10(b.mag) + Math.log10(Math.abs(mantissa)),
+                );
             }
         }
 
@@ -3254,7 +3294,10 @@ class Decimal {
         } else if (this.layer === 1) {
             return Decimal.fromComponents(1, 2, Math.log10(this.mag) - 0.3010299956639812);
         } else {
-            const result = Decimal.div(Decimal.fromComponents_noNormalize(this.sign, this.layer - 1, this.mag), Decimal.fromComponents_noNormalize(1, 0, 2));
+            const result = Decimal.div(
+                Decimal.fromComponents_noNormalize(this.sign, this.layer - 1, this.mag),
+                Decimal.fromComponents_noNormalize(1, 0, 2),
+            );
             result.layer += 1;
             result.normalize();
             return result;
@@ -3286,7 +3329,11 @@ class Decimal {
      * If you want to use the linear approximation even for bases <= 10, set the linear parameter to true.
      * Analytic approximation is not currently supported for bases > 10.
      */
-    public tetrate(height = 2, payload: DecimalSource = Decimal.fromComponents_noNormalize(1, 0, 1), linear = false): Decimal {
+    public tetrate(
+        height = 2,
+        payload: DecimalSource = Decimal.fromComponents_noNormalize(1, 0, 1),
+        linear = false,
+    ): Decimal {
         // x^^1 == x
         if (height === 1) {
             return Decimal.pow(this, payload);
@@ -3556,7 +3603,8 @@ class Decimal {
         if (base.lt(1.44466786100976613366)) {
             const negln = Decimal.ln(base).neg();
             const infTower = negln.lambertw().div(negln);
-            if (this.eq(infTower)) return Decimal.fromComponents_noNormalize(1, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY);
+            if (this.eq(infTower))
+                return Decimal.fromComponents_noNormalize(1, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY);
             if (this.gt(infTower)) return Decimal.fromComponents_noNormalize(Number.NaN, Number.NaN, Number.NaN);
         }
 
@@ -3787,8 +3835,10 @@ class Decimal {
             lower = upper = Decimal.fromNumber(Math.E);
         }
         if (value.lt(lower)) return [value.slog(base, 100, linear), 0];
-        if (value.eq(lower)) return [Decimal.fromComponents_noNormalize(1, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY), 0];
-        if (value.eq(upper)) return [Decimal.fromComponents_noNormalize(1, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY), 2];
+        if (value.eq(lower))
+            return [Decimal.fromComponents_noNormalize(1, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY), 0];
+        if (value.eq(upper))
+            return [Decimal.fromComponents_noNormalize(1, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY), 2];
         if (value.gt(upper)) {
             const slogzero = upper.mul(2);
             const slogone = baseD.pow(slogzero);
@@ -3831,7 +3881,8 @@ class Decimal {
                 else if (guess.lt(value)) fracheight += step_size;
                 step_size /= 2;
             }
-            if (guess.neq_tolerance(value, 1e-7)) return [Decimal.fromComponents_noNormalize(Number.NaN, Number.NaN, Number.NaN), 0];
+            if (guess.neq_tolerance(value, 1e-7))
+                return [Decimal.fromComponents_noNormalize(Number.NaN, Number.NaN, Number.NaN), 0];
             return [new Decimal(estimate + fracheight), 2];
         }
         if (value.lt(upper) && value.gt(lower)) {
@@ -3871,7 +3922,8 @@ class Decimal {
                 else if (guess.gt(value)) fracheight += step_size;
                 step_size /= 2;
             }
-            if (guess.neq_tolerance(value, 1e-7)) return [Decimal.fromComponents_noNormalize(Number.NaN, Number.NaN, Number.NaN), 0];
+            if (guess.neq_tolerance(value, 1e-7))
+                return [Decimal.fromComponents_noNormalize(Number.NaN, Number.NaN, Number.NaN), 0];
             return [new Decimal(estimate + fracheight), 1];
         }
         throw new Error("Unhandled behavior in excess_slog");
@@ -4572,7 +4624,11 @@ class Decimal {
      *
      * For non-whole pentation heights, the linear approximation of pentation is always used, as there is no defined analytic approximation of pentation.
      */
-    public pentate(height = 2, payload: DecimalSource = Decimal.fromComponents_noNormalize(1, 0, 1), linear = false): Decimal {
+    public pentate(
+        height = 2,
+        payload: DecimalSource = Decimal.fromComponents_noNormalize(1, 0, 1),
+        linear = false,
+    ): Decimal {
         payload = new Decimal(payload);
         const oldheight = height;
         height = Math.floor(height);
@@ -4592,7 +4648,7 @@ class Decimal {
         }
 
         if (height > 0) {
-            for (let i = 0; i < height; ) {
+            for (let i = 0; i < height;) {
                 prevtwopayload = prevpayload;
                 prevpayload = payload;
                 payload = this.tetrate(payload.toNumber(), Decimal.dOne, linear);
@@ -4655,7 +4711,8 @@ class Decimal {
         // Bases below 1 oscillate, so the logarithm doesn't make sense
         if (base.lte(1)) return Decimal.fromComponents_noNormalize(Number.NaN, Number.NaN, Number.NaN);
         if (this.eq(1)) return Decimal.fromComponents_noNormalize(0, 0, 0);
-        if (this.eq(Decimal.dInf)) return Decimal.fromComponents_noNormalize(1, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY);
+        if (this.eq(Decimal.dInf))
+            return Decimal.fromComponents_noNormalize(1, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY);
         let value = new Decimal(1);
         let result = 0;
         let step_size = 1;
@@ -4664,7 +4721,8 @@ class Decimal {
         if (this.lt(-1)) {
             if (this.lte(-2)) return Decimal.fromComponents_noNormalize(Number.NaN, Number.NaN, Number.NaN);
             let limitcheck = base.tetrate(this.toNumber(), 1, linear);
-            if (this.eq(limitcheck)) return Decimal.fromComponents_noNormalize(-1, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY);
+            if (this.eq(limitcheck))
+                return Decimal.fromComponents_noNormalize(-1, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY);
             if (this.gt(limitcheck)) return Decimal.fromComponents_noNormalize(Number.NaN, Number.NaN, Number.NaN);
         }
 
