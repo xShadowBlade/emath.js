@@ -45,16 +45,28 @@ class DecimalOrdinality {
     /**
      * Number of possible values (cardinality) of {@link Decimal.layer}, excluding 0.
      */
-    public static readonly DECIMAL_LAYER_SPACE_CARDINALITY = DecimalOrdinality.getDecimalLayerRank(Decimal.dLayerMax);
+    public static readonly DECIMAL_LAYER_SPACE_CARDINALITY = DecimalOrdinality.decimalLayerToRank(Decimal.dLayerMax);
 
-    public static readonly DECIMAL_MAG_SPACE_CARDINALITY_LAYER_0 = DecimalOrdinality.getDecimalMagUnsignedRank(
+    /**
+     * Number of possible values (cardinality) of {@link Decimal} when {@link Decimal.layer} === 0 and {@link Decimal.sign} === 1.
+     * - Equal to the number of possible float64 values (number of possible {@link Decimal.mag} values) between {@link FIRST_NEG_LAYER} and {@link EXP_LIMIT}.
+     */
+    public static readonly DECIMAL_MAG_SPACE_CARDINALITY_LAYER_0 = DecimalOrdinality.decimalMagToRank(
         Decimal.fromComponents_noNormalize(1, 0, EXP_LIMIT),
     );
 
-    public static readonly DECIMAL_MAG_SPACE_CARDINALITY_LAYER_ABOVE_0 = DecimalOrdinality.getDecimalMagUnsignedRank(
+    /**
+     * Number of possible values (cardinality) of {@link Decimal} when {@link Decimal.layer} >= 1 and {@link Decimal.sign} === 1.
+     * - Equal to the number of possible float64 values (number of possible {@link Decimal.mag} values) between {@link LAYER_DOWN} and {@link EXP_LIMIT}.
+     */
+    public static readonly DECIMAL_MAG_SPACE_CARDINALITY_LAYER_ABOVE_0 = DecimalOrdinality.decimalMagToRank(
         Decimal.fromComponents_noNormalize(1, 1, EXP_LIMIT),
     );
 
+    /**
+     * The number of possible values (cardinality) of {@link Decimal} with negative {@link Decimal.mag}.
+     * - This is used to offset the rank of negative {@link Decimal}s so that they are less than positive {@link Decimal}s.
+     */
     protected static readonly NEGATIVE_MAG_SPACE_CARDINALITY =
         DecimalOrdinality.DECIMAL_LAYER_SPACE_CARDINALITY *
         DecimalOrdinality.DECIMAL_MAG_SPACE_CARDINALITY_LAYER_ABOVE_0;
@@ -93,10 +105,14 @@ class DecimalOrdinality {
             return 0n;
         }
 
-        // TODO: when its negative, does output have to -1n?
         return signBit === 0n ? magnitudeBits : -magnitudeBits;
     }
 
+    /**
+     * Converts a rank (ordinality) back to its float64 value.
+     * @param rank - The rank to convert. Shouldn't be NaN or Infinity.
+     * @returns The float64 value corresponding to the given rank.
+     */
     public static rankToFloat64(rank: bigint): number {
         /**
          * - `true` when negative
@@ -112,34 +128,49 @@ class DecimalOrdinality {
         }
     }
 
-    protected static getDecimalMagUnsignedRank(decimal: Decimal): bigint {
+    protected static decimalMagToRank(decimal: Decimal): bigint {
         /**
          * - `true` when negative
          */
         const magSign = decimal.mag < 0;
         let baseMagRank = DecimalOrdinality.float64ToRank(Math.abs(decimal.mag));
 
-        const maxMagRankAtThisLayer =
+        const minMagRankAtThisLayer =
             decimal.layer === 0 ? DecimalOrdinality.FIRST_NEG_LAYER_RANK : DecimalOrdinality.LAYER_DOWN_RANK;
 
         if (magSign) {
-            const minMagRankAtThisLayer =
-                decimal.layer === 0 ? DecimalOrdinality.FIRST_NEG_LAYER_RANK : DecimalOrdinality.LAYER_DOWN_RANK;
             // For negative mag, reverse the ordering
-            return maxMagRankAtThisLayer - minMagRankAtThisLayer - (baseMagRank - maxMagRankAtThisLayer);
+            return DecimalOrdinality.EXP_LIMIT_RANK - minMagRankAtThisLayer - (baseMagRank - minMagRankAtThisLayer);
         }
 
-        return baseMagRank - maxMagRankAtThisLayer;
+        return baseMagRank - minMagRankAtThisLayer;
     }
 
-    // Excludes 0
-    protected static getDecimalLayerRank(decimal: Decimal): bigint {
+    protected static rankToDecimalMag(layer: number, magRank: bigint): number {
+        if (magRank < 0n) {
+            // For negative mag, reverse the ordering
+            return -DecimalOrdinality.rankToFloat64(DecimalOrdinality.EXP_LIMIT_RANK + magRank);
+        }
+        const minMagRankAtThisLayer =
+            layer === 0 ? DecimalOrdinality.FIRST_NEG_LAYER_RANK : DecimalOrdinality.LAYER_DOWN_RANK;
+
+        return DecimalOrdinality.rankToFloat64(magRank + minMagRankAtThisLayer);
+    }
+
+    /**
+     * Returns the rank of the layer of a {@link Decimal}.
+     * - When {@link Decimal.layer} can be accurately represented by an integer, its rank is equal to it.
+     * - When {@link Decimal.layer} is above the max safe integer, every next layer is a possible layer, so its rank is equal to the number of layers above the max safe integer.
+     * @param decimal - The {@link Decimal} whose layer rank is to be determined.
+     * @returns The rank of the layer of the given {@link Decimal}.
+     */
+    protected static decimalLayerToRank(decimal: Decimal): bigint {
         // When decimal.layer can be accurately represented by integer, its rank is equal to it
         if (decimal.layer <= Number.MAX_SAFE_INTEGER) {
             return BigInt(decimal.layer);
         }
 
-        // When above max safe, every next layer is a possible layer
+        // When above max safe integer, every next layer is a possible layer
         return (
             DecimalOrdinality.float64ToRank(decimal.layer) -
             DecimalOrdinality.MAX_SAFE_INTEGER_RANK +
@@ -147,16 +178,44 @@ class DecimalOrdinality {
         );
     }
 
+    protected static rankToDecimalLayer(layerRank: bigint): number {
+        // When layerRank can be accurately represented by integer, its layer is equal to it
+        if (layerRank <= Number.MAX_SAFE_INTEGER) {
+            return Number(layerRank);
+        }
+
+        // When above max safe integer, every next layer is a possible layer
+        return DecimalOrdinality.rankToFloat64(
+            layerRank - DecimalOrdinality.MAX_SAFE_INTEGER_AS_BIGINT + DecimalOrdinality.MAX_SAFE_INTEGER_RANK,
+        );
+    }
+
+    /**
+     * Converts a {@link Decimal} to a rank.
+     * - Rank 0 = 0.0, rank 1 = {@link Decimal.dLayerMin}, etc
+     * @param decimal - The {@link Decimal} to convert.
+     * @returns The rank of the given {@link Decimal}.
+     */
     public static decimalToRank(decimal: Decimal): bigint {
         let baseRank =
+            // Offset by negative mag space cardinality to make room for small numbers
             DecimalOrdinality.NEGATIVE_MAG_SPACE_CARDINALITY +
+            // Add ordinality of layers
             (decimal.layer !== 0
-                ? BigInt(Math.sign(decimal.mag)) *
-                  (DecimalOrdinality.getDecimalLayerRank(decimal) *
-                      DecimalOrdinality.DECIMAL_MAG_SPACE_CARDINALITY_LAYER_ABOVE_0)
-                : 0n) +
-            DecimalOrdinality.getDecimalMagUnsignedRank(decimal);
+                ? // If its negative mag, subtract ordinality of layers instead since negative mag is reversed (more negative mag = decreasing rank)
+                  BigInt(Math.sign(decimal.mag)) *
+                  // Get number of layers (= rank since layer 0 doesn't count) * number of mags per layer = number of mags in all previous layers
+                  (DecimalOrdinality.decimalLayerToRank(decimal) *
+                      DecimalOrdinality.DECIMAL_MAG_SPACE_CARDINALITY_LAYER_ABOVE_0 +
+                      (decimal.layer > 0 && decimal.mag > 0
+                          ? DecimalOrdinality.DECIMAL_MAG_SPACE_CARDINALITY_LAYER_0
+                          : 0n))
+                : // If its layer 0, no need to add ordinality of layers (no previous layers to count)
+                  0n) +
+            // Add ordinality of mag within layer
+            DecimalOrdinality.decimalMagToRank(decimal);
 
+        // Sign
         if (decimal.sign === -1) {
             baseRank = -baseRank;
         }
@@ -164,26 +223,112 @@ class DecimalOrdinality {
         return baseRank;
     }
 
-    // public static rankToDecimal(rank: bigint): Decimal {}
+    /**
+     * Converts a rank to a {@link Decimal}.
+     * @param rank - The rank to convert.
+     * @returns The {@link Decimal} corresponding to the given rank.
+     */
+    public static rankToDecimal(rank: bigint): Decimal {
+        if (rank === 0n) {
+            return new Decimal(Decimal.dZero);
+        }
 
+        const sign = rank < 0n ? -1 : 1;
+        const absRank = sign === -1 ? -rank : rank;
+
+        if (
+            absRank <
+            DecimalOrdinality.DECIMAL_LAYER_SPACE_CARDINALITY *
+                DecimalOrdinality.DECIMAL_MAG_SPACE_CARDINALITY_LAYER_ABOVE_0
+        ) {
+            // Negative mag
+            const layerRank = absRank / DecimalOrdinality.DECIMAL_MAG_SPACE_CARDINALITY_LAYER_ABOVE_0;
+            const magRank = absRank % DecimalOrdinality.DECIMAL_MAG_SPACE_CARDINALITY_LAYER_ABOVE_0;
+            const layer = DecimalOrdinality.rankToDecimalLayer(
+                DecimalOrdinality.DECIMAL_LAYER_SPACE_CARDINALITY - layerRank,
+            );
+            const mag = DecimalOrdinality.rankToDecimalMag(1, -magRank);
+            return Decimal.fromComponents_noNormalize(sign, layer, mag);
+        }
+
+        // if (layerRank === DecimalOrdinality.DECIMAL_LAYER_SPACE_CARDINALITY) {
+        if (
+            absRank <
+            DecimalOrdinality.DECIMAL_LAYER_SPACE_CARDINALITY *
+                DecimalOrdinality.DECIMAL_MAG_SPACE_CARDINALITY_LAYER_ABOVE_0 +
+                DecimalOrdinality.DECIMAL_MAG_SPACE_CARDINALITY_LAYER_0
+        ) {
+            // Layer 0
+            const magRank =
+                absRank -
+                DecimalOrdinality.DECIMAL_LAYER_SPACE_CARDINALITY *
+                    DecimalOrdinality.DECIMAL_MAG_SPACE_CARDINALITY_LAYER_ABOVE_0;
+            const mag = DecimalOrdinality.rankToDecimalMag(0, magRank);
+            return Decimal.fromComponents_noNormalize(sign, 0, mag);
+        }
+
+        // Positive mag
+        const layerRankOnlyIncludePositiveLayers =
+            (absRank -
+                DecimalOrdinality.DECIMAL_LAYER_SPACE_CARDINALITY *
+                    DecimalOrdinality.DECIMAL_MAG_SPACE_CARDINALITY_LAYER_ABOVE_0 -
+                DecimalOrdinality.DECIMAL_MAG_SPACE_CARDINALITY_LAYER_0) /
+            DecimalOrdinality.DECIMAL_MAG_SPACE_CARDINALITY_LAYER_ABOVE_0;
+
+        const magRank =
+            (absRank - DecimalOrdinality.DECIMAL_MAG_SPACE_CARDINALITY_LAYER_0) %
+            DecimalOrdinality.DECIMAL_MAG_SPACE_CARDINALITY_LAYER_ABOVE_0;
+        const mag = DecimalOrdinality.rankToDecimalMag(1, magRank);
+
+        const layer = DecimalOrdinality.rankToDecimalLayer(layerRankOnlyIncludePositiveLayers);
+
+        return Decimal.fromComponents_noNormalize(sign, layer, mag);
+    }
+
+    /**
+     * Returns the average (mean) of two {@link Decimal}s in rank space.
+     * @param a - The first {@link Decimal}.
+     * @param b - The second {@link Decimal}.
+     * @returns The average of the two {@link Decimal}s in rank space.
+     */
     public static rankSpaceAverage(a: Decimal, b: Decimal): Decimal {
         return DecimalOrdinality.rankToDecimal(
+            // Right bit shift to divide by 2 faster
             (DecimalOrdinality.decimalToRank(a) + DecimalOrdinality.decimalToRank(b)) >> 1n,
         );
     }
 }
 
 // Test
-console.log(DecimalOrdinality.float64ToRank(0));
-console.log(DecimalOrdinality.float64ToRank(Number.MIN_VALUE));
+// console.log(DecimalOrdinality.float64ToRank(0)); // 0n
+// console.log(DecimalOrdinality.float64ToRank(Number.MIN_VALUE)); // 1n
 // console.log(DecimalOrdinality.float64ToRank(1));
 // console.log(DecimalOrdinality.float64ToRank(-1));
 
 // console.log(DecimalOrdinality.decimalToRank(new Decimal(1)));
-console.log(DecimalOrdinality.getDecimalMagUnsignedRank(Decimal.dLayerMin));
-console.log(DecimalOrdinality.decimalToRank(Decimal.dLayerMin));
+// console.log(DecimalOrdinality.decimalMagToRank(Decimal.dLayerMin)); // 1n
+// console.log(DecimalOrdinality.rankToDecimalLayer(1n));
+// console.log(DecimalOrdinality.DECIMAL_LAYER_SPACE_CARDINALITY);
+// console.log(DecimalOrdinality.rankToDecimalLayer(DecimalOrdinality.DECIMAL_LAYER_SPACE_CARDINALITY)); // 1.79(...)e308
 
-console.log(DecimalOrdinality.decimalToRank(new Decimal(2)) - DecimalOrdinality.decimalToRank(new Decimal(1)));
+// console.log(DecimalOrdinality.rankToDecimal(1n));
+// console.log(Decimal.dLayerMin);
+// console.log(DecimalOrdinality.rankToDecimal(1n));
+// console.log(
+//     DecimalOrdinality.rankToDecimal(DecimalOrdinality.decimalToRank(Decimal.fromComponents_noNormalize(1, 100, -99))),
+// );
+
+// console.log(
+//     DecimalOrdinality.rankToDecimal(DecimalOrdinality.decimalToRank(Decimal.fromComponents_noNormalize(1, 0, 99.5))),
+// );
+
+// console.log(
+//     DecimalOrdinality.rankToDecimal(DecimalOrdinality.decimalToRank(Decimal.fromComponents_noNormalize(1, 102, 99.5))),
+// );
+
+// console.log(DecimalOrdinality.rankSpaceAverage(new Decimal(1), new Decimal("1ee99")));
+
+// console.log(DecimalOrdinality.decimalToRank(new Decimal(2)) - DecimalOrdinality.decimalToRank(new Decimal(1)));
 
 // console.log(DecimalOrdinality.LAYER_DOWN_RANK);
 // console.log(DecimalOrdinality.EXP_LIMIT_RANK);
@@ -193,7 +338,7 @@ console.log(DecimalOrdinality.decimalToRank(new Decimal(2)) - DecimalOrdinality.
 const cardinalityDecimal =
     // 2 possible signs
     2n *
-        ((DecimalOrdinality.DECIMAL_LAYER_SPACE_CARDINALITY - 1n) *
+        (DecimalOrdinality.DECIMAL_LAYER_SPACE_CARDINALITY *
             DecimalOrdinality.DECIMAL_MAG_SPACE_CARDINALITY_LAYER_ABOVE_0 +
             DecimalOrdinality.DECIMAL_MAG_SPACE_CARDINALITY_LAYER_0) +
     // 0
@@ -201,6 +346,6 @@ const cardinalityDecimal =
 
 // console.log(cardinalityDecimal);
 
-console.log(new Decimal(Number(cardinalityDecimal)));
+// console.log(new Decimal(Number(cardinalityDecimal)));
 
 export { DecimalOrdinality };

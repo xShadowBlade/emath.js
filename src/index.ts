@@ -17,6 +17,7 @@ export * from "./classes/RandomSelector";
 export * from "./classes/Upgrade";
 export * from "./classes/UpgradeCostTreeMap";
 export * from "./E/DecimalArray";
+export * from "./E/DecimalOrdinality";
 export * from "./E/e";
 export * from "./E/LRUCache";
 
