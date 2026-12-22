@@ -1,6 +1,7 @@
 /**
  * @file Declares the numerical analysis functions (inverse function approximation, sum calculation).
  */
+import { DecimalOrdinality } from "../../E/DecimalOrdinality";
 import type { DecimalSource } from "../../E/e";
 import { Decimal, f_maglog10 } from "../../E/e";
 
@@ -71,9 +72,9 @@ enum MeanMode {
     logarithmic = 4,
 
     /**
-     * See {@link decimalMagGeometricMean}.
+     * See {@link DecimalOrdinality.rankSpaceAverage}.
      */
-    // tetrational = 5,
+    rankSpace = 99,
 }
 
 const oneHalf = Decimal.dTwo.recip();
@@ -101,6 +102,8 @@ export function mean(a: DecimalSource, b: DecimalSource, mode: MeanMode = MeanMo
             return Decimal.pow10(a.log10().mul(b.log10()).sqrt());
         // case MeanMode.tetrational:
         //     return decimalMagGeometricMean(a, b);
+        case MeanMode.rankSpace:
+            return DecimalOrdinality.rankSpaceAverage(a, b);
     }
 }
 

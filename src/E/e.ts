@@ -34,11 +34,12 @@ export type CompareResult = -1 | 0 | 1;
 
 const MAX_SIGNIFICANT_DIGITS = 17; // Maximum number of digits of precision to assume in Number
 
-export const EXP_LIMIT = 9e15; // If we're ABOVE this value, increase a layer. (9e15 is close to the largest integer that can fit in a Number.)
+/** @default 9e15 */
+export const EXP_LIMIT = 379622028581729400000; // If we're ABOVE this value, increase a layer. (9e15 is close to the largest integer that can fit in a Number.)
 
-export const LAYER_DOWN: number = Math.log10(9e15);
+export const LAYER_DOWN: number = Math.log10(EXP_LIMIT);
 
-export const FIRST_NEG_LAYER = 1 / 9e15; // At layer 0, smaller non-zero numbers than this become layer 1 numbers with negative mag. After that the pattern continues as normal.
+export const FIRST_NEG_LAYER = 1 / EXP_LIMIT; // At layer 0, smaller non-zero numbers than this become layer 1 numbers with negative mag. After that the pattern continues as normal.
 
 export const NUMBER_EXP_MAX = 308; // The largest exponent that can appear in a Number, though not all mantissas are valid here.
 
