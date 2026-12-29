@@ -1,20 +1,23 @@
-/* eslint-disable jsdoc/check-param-names */
 /**
  * @file Declares classes related to upgrades.
  */
-import { Type } from "class-transformer";
 import "reflect-metadata";
+
+import { Type } from "class-transformer";
 
 import type { DecimalSource } from "../E/e";
 import { Decimal } from "../E/e";
 import { DataManager, StaticClassWithData, SubscribableDataEntry } from "../game";
 import { Currency } from "./Currency";
 import { InvalidDecimalProtections } from "./InvalidDecimalProtections";
-import { calculateInverseFunction } from "./numericalAnalysis/inverseFunction";
+import type { calculateInverseFunction } from "./numericalAnalysis/inverseFunction";
 import type { MeanMode } from "./numericalAnalysis/numericalAnalysis";
-import { calculateSum } from "./numericalAnalysis/sum";
+import type { calculateSum } from "./numericalAnalysis/sum";
 import { UpgradeCost } from "./UpgradeCost";
 
+/**
+ * Data that has a level.
+ */
 interface LevelData {
     level: Decimal;
 }
@@ -49,18 +52,42 @@ class UpgradeData implements LevelData {
  * The result returned by {@link Upgrade.calculate}.
  */
 // TODO: maybe cache and reuse instead of creating new result each time
-type UpgradeCalculationResult = {
+class UpgradeCalculationResult {
     /**
      * The new level of the upgrade after the calculation.
      */
-    newLevel: Decimal;
+    public readonly newLevel: Decimal;
 
     /**
      * Entries of the cost for each currency used to buy the upgrade.
      * Is not included if the upgrade is an el upgrade (el = true).
      */
-    costs: [currency: Currency, cost: Decimal][];
-};
+    public readonly costs: [currency: Currency, cost: Decimal][];
+    // public costs: Map<Currency, Decimal> = new Map();
+
+    constructor(newLevel: Decimal = new Decimal(Decimal.dZero), costs: typeof this.costs = []) {
+        this.newLevel = newLevel;
+        this.costs = costs;
+    }
+
+    /**
+     * Deducts the costs from the associated currencies.
+     */
+    public deductCosts(): void {
+        for (const [currency, cost] of this.costs) {
+            currency.value = currency.value.sub(cost);
+        }
+    }
+
+    /**
+     * @returns The cost for the given currency. If the currency is not found, it returns 0.
+     * @param currency - The currency to get the cost for.
+     */
+    public getCostForCurrency(currency: Currency): Decimal {
+        const costEntry = this.costs.find(([costCurrency]) => costCurrency === currency);
+        return costEntry ? costEntry[1] : Decimal.dZero;
+    }
+}
 
 /**
  * Something that has levels and can be leveled up.
@@ -215,10 +242,8 @@ abstract class Levelable<TDataType extends LevelData> implements StaticClassWith
         // Check if upgrade has a cost
         if (this.costs.length === 0) {
             console.warn(`eMath.js: Upgrade "${this.id}" has no costs defined. Cannot calculate.`);
-            return {
-                newLevel: this.level,
-                costs: [],
-            };
+
+            return new UpgradeCalculationResult(this.level);
         }
 
         // Normalize the values
@@ -227,10 +252,7 @@ abstract class Levelable<TDataType extends LevelData> implements StaticClassWith
 
         // Bounds check
         if (startLevel.gte(endLevel)) {
-            return {
-                newLevel: this.level,
-                costs: [],
-            };
+            return new UpgradeCalculationResult(this.level);
         }
 
         // For every cost, calculate the amount of upgrades that can be bought
@@ -244,10 +266,7 @@ abstract class Levelable<TDataType extends LevelData> implements StaticClassWith
             }
         }
 
-        const result: UpgradeCalculationResult = {
-            newLevel: maxAffordableLevel,
-            costs: [],
-        };
+        const result = new UpgradeCalculationResult(maxAffordableLevel);
 
         // If the max affordable level is less than or equal to the start level, return early
         if (maxAffordableLevel.lte(startLevel)) {
@@ -280,10 +299,10 @@ abstract class Levelable<TDataType extends LevelData> implements StaticClassWith
      * @returns The cost to buy the next upgrade. Equal to the {@link cost} evaluated at the current {@link level}.
      */
     public getNextCost(): UpgradeCalculationResult {
-        return {
-            newLevel: this.level.add(Decimal.dOne),
-            costs: this.costs.map((cost) => [cost.currency, cost.cost(this.level)]),
-        };
+        return new UpgradeCalculationResult(
+            this.level.add(Decimal.dOne),
+            this.costs.map((cost) => [cost.currency, cost.cost(this.level)]),
+        );
     }
 
     /**
@@ -304,19 +323,13 @@ abstract class Levelable<TDataType extends LevelData> implements StaticClassWith
     public getCumulativeSubsequentCost(
         calculationResult: UpgradeCalculationResult = this.calculate(),
     ): UpgradeCalculationResult {
-        // const nextCost = this.cost(calculationResult[0]).add(calculationResult[1]);
-        // return nextCost;
-        return {
-            newLevel: calculationResult.newLevel.add(Decimal.dOne),
-            costs: this.costs.map((cost) => [
+        return new UpgradeCalculationResult(
+            calculationResult.newLevel.add(Decimal.dOne),
+            this.costs.map((cost) => [
                 cost.currency,
-                cost
-                    .cost(calculationResult.newLevel)
-                    .add(
-                        calculationResult.costs.find(([currency]) => currency === cost.currency)?.[1] ?? Decimal.dZero,
-                    ),
+                cost.cost(calculationResult.newLevel).add(calculationResult.getCostForCurrency(cost.currency)),
             ]),
-        };
+        );
     }
 
     /**
@@ -330,12 +343,8 @@ abstract class Levelable<TDataType extends LevelData> implements StaticClassWith
             return false;
         }
 
-        // Deduct the cost from available currency
-        for (const [currency, cost] of calculationResult.costs ?? []) {
-            currency.value = currency.value.sub(cost);
-        }
+        calculationResult.deductCosts();
 
-        // Set the upgrade level
         this.level = calculationResult.newLevel;
 
         return true;
@@ -589,14 +598,6 @@ interface SkillRequirement {
  * Each upgrade has its own id, name, description, cost, required skills, maximum level, and effect.
  */
 class SkillNode<TEffectReturnType = unknown> extends Upgrade<TEffectReturnType> {
-    public static fromUpgrade(upgrade: Upgrade): SkillNode {
-        const out = new SkillNode(upgrade.id);
-
-        Object.assign(out, upgrade);
-
-        return out;
-    }
-
     /**
      * The skill nodes that are required to unlock this skill node.
      * See {@link SkillRequirement} for more information.
@@ -648,10 +649,7 @@ class SkillNode<TEffectReturnType = unknown> extends Upgrade<TEffectReturnType> 
 
     public override calculate(startLevel?: DecimalSource, endLevel?: DecimalSource): UpgradeCalculationResult {
         if (!this.isUnlocked()) {
-            return {
-                newLevel: this.level,
-                costs: [],
-            };
+            return new UpgradeCalculationResult(this.level);
         }
 
         return super.calculate(startLevel, endLevel);
