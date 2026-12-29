@@ -6,6 +6,7 @@ import "reflect-metadata";
 export * from "./metadata";
 
 export * from "./classes/Boost";
+export * from "./classes/Challenge";
 export * from "./classes/Currency";
 export * from "./classes/Grid";
 export * from "./classes/InvalidDecimalProtections";

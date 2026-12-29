@@ -15,10 +15,14 @@ import type { MeanMode } from "./numericalAnalysis/numericalAnalysis";
 import { calculateSum } from "./numericalAnalysis/sum";
 import { UpgradeCost } from "./UpgradeCost";
 
+interface LevelData {
+    level: Decimal;
+}
+
 /**
  * Stores the data for an upgrade.
  */
-class UpgradeData {
+class UpgradeData implements LevelData {
     /**
      * A placeholder readonly upgrade data object that returns a level of 0.
      */
@@ -44,6 +48,7 @@ class UpgradeData {
 /**
  * The result returned by {@link Upgrade.calculate}.
  */
+// TODO: maybe cache and reuse instead of creating new result each time
 type UpgradeCalculationResult = {
     /**
      * The new level of the upgrade after the calculation.
@@ -58,24 +63,10 @@ type UpgradeCalculationResult = {
 };
 
 /**
- * An upgrade that can be purchased with a currency.
+ * Something that has levels and can be leveled up.
+ * Levels are stored in game data manager.
  */
-class Upgrade<TEffectReturnType = unknown> implements StaticClassWithData {
-    /**
-     * A helper function to generate a costBulk function for upgrades with a non-scaling cost (cost is independent of the level).
-     * @param cost - The cost of the upgrade.
-     * @returns A costBulk function that can be used in the upgrade object.
-     */
-    // public static getCostBulkForNonScalingUpgrade(cost: DecimalSource): typeof Upgrade.prototype.costBulk {
-    //     cost = new Decimal(cost);
-
-    //     return (currencyValue: Decimal, level: Decimal, target: Decimal): [Decimal, Decimal] => {
-    //         const amountBuyable = currencyValue.div(cost).floor().clamp(Decimal.dZero, target);
-
-    //         return [amountBuyable, amountBuyable.mul(cost)];
-    //     };
-    // }
-
+abstract class Levelable<TDataType extends LevelData> implements StaticClassWithData {
     /**
      * The ID of the upgrade.
      * Used to retrieve the upgrade when its data is stored in the data manager.
@@ -89,65 +80,15 @@ class Upgrade<TEffectReturnType = unknown> implements StaticClassWithData {
     public name = "";
 
     /**
-     * The maximum level of the upgrade.
-     * If not set, the upgrade will have a maximum level of `Infinity` and can continue to increase indefinitely.
-     */
-    public maxLevel: Decimal = Decimal.dInf;
-
-    /**
-     * The effect of the upgrade. This runs when the upgrade is bought, and instantly if `runEffectInstantly` is true.
-     * @param level - The current level of the upgrade.
-     * @param upgradeContext - The upgrade object that the effect is being run on.
-     */
-    public effect: (level: Decimal, upgradeContext: this) => TEffectReturnType = () => {
-        // Empty effect placeholder
-        return undefined as unknown as TEffectReturnType;
-    };
-
-    /**
-     * The effect that runs only once when the upgrade is added to the data manager.
-     * @param upgradeContext - The upgrade object that the effect is being run on.
-     */
-    public effectOnAdd: (upgradeContext: this) => TEffectReturnType = () => {
-        // Empty effect placeholder
-        return undefined as unknown as TEffectReturnType;
-    };
-
-    /**
      * The level to set this upgrade when it is reset in {@link Currency.reset}.
      */
     public defaultLevel: Decimal = Decimal.dZero;
 
     /**
-     * The protections for {@link level}.
-     * @see {@link InvalidDecimalProtections}.
+     * The maximum level of the upgrade.
+     * If not set, the upgrade will have a maximum level of `Infinity` and can continue to increase indefinitely.
      */
-    public readonly levelProtections = new InvalidDecimalProtections({
-        allowNaN: false,
-        allowInfinite: false,
-        allowNegative: false,
-    });
-
-    /**
-     * The default size of the {@link lowerCache} when it is first created. Can be changed with {@link withCacheSize}.
-     * @default 10000
-     */
-    public static readonly defaultCacheSize = 10000;
-
-    /**
-     * @returns A reference to the data of the upgrade.
-     * Before this upgrade is added to the data manager ({@link onAddToDataManager}) (can occur when the upgrade is initialized/{@link effectOnAdd} is called),
-     * this will return the {@link UpgradeData.placeholderUpgradeData} object.
-     */
-    protected dataSupplier: () => UpgradeData = () => UpgradeData.placeholderUpgradeData;
-
-    /**
-     * @returns A reference to the data of the upgrade.
-     * @see {@link dataSupplier}
-     */
-    protected get data(): UpgradeData {
-        return this.dataSupplier();
-    }
+    public maxLevel: Decimal = Decimal.dInf;
 
     /**
      * @returns A description of the upgrade based on this upgrade.
@@ -172,6 +113,31 @@ class Upgrade<TEffectReturnType = unknown> implements StaticClassWithData {
      */
     public get description(): string {
         return this.descriptionSupplier(this);
+    }
+
+    /**
+     * The protections for {@link level}.
+     * @see {@link InvalidDecimalProtections}.
+     */
+    public readonly levelProtections = new InvalidDecimalProtections({
+        allowNaN: false,
+        allowInfinite: false,
+        allowNegative: false,
+    });
+
+    /**
+     * @returns A reference to the data of the upgrade.
+     * Before this upgrade is added to the data manager ({@link onAddToDataManager}) (can occur when the upgrade is initialized/{@link effectOnAdd} is called),
+     * this will return the {@link UpgradeData.placeholderUpgradeData} object.
+     */
+    protected abstract dataSupplier: () => TDataType;
+
+    /**
+     * @returns A reference to the data of the upgrade.
+     * @see {@link dataSupplier}
+     */
+    protected get data(): TDataType {
+        return this.dataSupplier();
     }
 
     /**
@@ -205,10 +171,6 @@ class Upgrade<TEffectReturnType = unknown> implements StaticClassWithData {
     );
 
     public readonly costs: UpgradeCost[] = [];
-
-    public latestEffectOnAddResult: TEffectReturnType | undefined = undefined;
-    public latestEffectResult: TEffectReturnType | undefined = undefined;
-
     protected lowerCacheSize: number | null = Upgrade.defaultCacheSize;
 
     /**
@@ -218,92 +180,6 @@ class Upgrade<TEffectReturnType = unknown> implements StaticClassWithData {
     constructor(id: string) {
         this.id = id;
         this.name = id;
-    }
-
-    protected getEffect(): TEffectReturnType {
-        return this.effect(this.level, this);
-    }
-
-    /**
-     * Calls the {@link effect} function with the arguments for this and the currency.
-     */
-    public runEffect(): void {
-        this.latestEffectResult = this.getEffect();
-    }
-
-    protected getEffectOnAdd(): TEffectReturnType {
-        return this.effectOnAdd(this);
-    }
-
-    /**
-     * Calls the {@link runEffectOnAdd} function with the arguments for this and the currency.
-     */
-    public runEffectOnAdd(): void {
-        this.latestEffectOnAddResult = this.getEffectOnAdd();
-    }
-
-    /**
-     * Called when the upgrade is added to the data manager.
-     * Sets the {@link dataSupplier} and {@link currencySupplier} functions to return the correct data and currency.
-     * @param dataManager - The data manager that the upgrade is being added to.
-     * @param prefix - An optional prefix to add to the data key. If not provided, the data key will be the same as the upgrade id. If provided, the data key will be `${prefix}_${id}`.
-     */
-    public onAddToDataManager(dataManager: DataManager, prefix?: string): void {
-        const dataKey = `${prefix ? prefix + "_" : ""}${this.id}`;
-
-        this.dataSupplier = dataManager.setData(dataKey, new UpgradeData());
-
-        // Populate the cache if it hasn't been populated yet
-        this.withCacheSize(undefined, true);
-
-        this.runEffectOnAdd();
-    }
-
-    /**
-     * Called when the upgrade data is loaded from the data manager.
-     */
-    public onLoadData(): void {
-        // Run setter method to run protections and other side effects of setting the level.
-        this.level = this.data.level;
-
-        this.runEffect();
-    }
-
-    /**
-     * Gets the value of a field with an alternate level.
-     * @param levelOverride - The level to temporarily override the current level with.
-     * @param supplier - A function that returns the value of the field to get.
-     * @returns The value of the field with the alternate level.
-     */
-    public getFieldWithAlternateLevel<T>(levelOverride: DecimalSource, supplier: () => T): T {
-        // Store and change the level to the alternate level
-        const originalLevel = this.level;
-        this.data.level = new Decimal(levelOverride);
-
-        const result = supplier();
-
-        // Set back original using .data directly to bypass protections (probably the original level is already valid)
-        this.data.level = originalLevel;
-
-        return result;
-    }
-
-    /**
-     * @param level - The level to get the description for.
-     * @returns A description of the upgrade at the given level.
-     */
-    public getDescriptionWithAlternateLevel(level: DecimalSource): string {
-        return this.getFieldWithAlternateLevel(level, () => this.description);
-    }
-
-    /**
-     * @returns The cost to buy the next upgrade. Equal to the {@link cost} evaluated at the current {@link level}.
-     */
-    public getNextCost(): UpgradeCalculationResult {
-        return {
-            newLevel: this.level.add(Decimal.dOne),
-            costs: this.costs.map((cost) => [cost.currency, cost.cost(this.level)]),
-        };
     }
 
     /**
@@ -393,6 +269,24 @@ class Upgrade<TEffectReturnType = unknown> implements StaticClassWithData {
     }
 
     /**
+     * @param level - The level to get the description for.
+     * @returns A description of the upgrade at the given level.
+     */
+    public getDescriptionWithAlternateLevel(level: DecimalSource): string {
+        return this.getFieldWithAlternateLevel(level, () => this.description);
+    }
+
+    /**
+     * @returns The cost to buy the next upgrade. Equal to the {@link cost} evaluated at the current {@link level}.
+     */
+    public getNextCost(): UpgradeCalculationResult {
+        return {
+            newLevel: this.level.add(Decimal.dOne),
+            costs: this.costs.map((cost) => [cost.currency, cost.cost(this.level)]),
+        };
+    }
+
+    /**
      * Calculates the cost and how many upgrades you can buy with an end level that is the current level plus the {@link additiveLevelTarget}.
      * @param additiveLevelTarget - The additive level target to add to the current level.
      * @returns a {@link UpgradeCalculationResult}.
@@ -430,7 +324,7 @@ class Upgrade<TEffectReturnType = unknown> implements StaticClassWithData {
      * @param calculationResult - The result of {@link Upgrade.calculate}. If not provided, it will calculate it using the current currency value and level.
      * @returns Returns true if the purchase or upgrade is successful, or false if a level cannot be bought or the new level is less than the current level.
      */
-    public buyMax(calculationResult: UpgradeCalculationResult = this.calculate()): boolean {
+    protected buyMax(calculationResult: UpgradeCalculationResult = this.calculate()): boolean {
         // Check if affordable
         if (calculationResult.newLevel.lte(this.level)) {
             return false;
@@ -444,36 +338,47 @@ class Upgrade<TEffectReturnType = unknown> implements StaticClassWithData {
         // Set the upgrade level
         this.level = calculationResult.newLevel;
 
-        // Call the effect function if it exists
-        this.runEffect();
-
         return true;
     }
 
     /**
-     * Buys one upgrade if enough currency is available.
-     * @returns Returns true if enough currency is available and the 1 upgrade is bought, or false if there is not enough currency.
+     * Called when the upgrade is added to the data manager.
+     * Sets the {@link dataSupplier} and {@link currencySupplier} functions to return the correct data and currency.
+     * @param dataManager - The data manager that the upgrade is being added to.
+     * @param prefix - An optional prefix to add to the data key. If not provided, the data key will be the same as the upgrade id. If provided, the data key will be `${prefix}_${id}`.
      */
-    public buyOne(): boolean {
-        return this.buyMax(this.calculate(undefined, this.level.add(Decimal.dOne)));
-    }
-
-    // Chainable setters
+    public abstract onAddToDataManager(dataManager: DataManager, prefix?: string): void;
 
     /**
-     * A helper function to set the cost and costBulk functions for upgrades with a non-scaling cost (cost is independent of the level).
-     * Functions same as the former `Item` from versions before v10.
-     * @param cost - The cost of the upgrade.
-     * @returns The upgrade object with the cost and costBulk functions set. The costBulk function is generated using {@link getCostBulkForNonScalingUpgrade}.
+     * Gets the value of a field with an alternate level.
+     * @param levelOverride - The level to temporarily override the current level with.
+     * @param supplier - A function that returns the value of the field to get.
+     * @returns The value of the field with the alternate level.
      */
-    // public asNonScalingUpgrade(cost: DecimalSource): this {
-    //     // New Decimal here for a copy of the cost
-    //     cost = new Decimal(cost);
+    public getFieldWithAlternateLevel<T>(levelOverride: DecimalSource, supplier: () => T): T {
+        // Store and change the level to the alternate level
+        const originalLevel = this.level;
+        this.data.level = new Decimal(levelOverride);
 
-    //     this.cost = (): Decimal => cost;
-    //     this.costBulk = Upgrade.getCostBulkForNonScalingUpgrade(cost);
-    //     return this;
-    // }
+        const result = supplier();
+
+        // Set back original using .data directly to bypass protections (probably the original level is already valid)
+        this.data.level = originalLevel;
+
+        return result;
+    }
+
+    /** @see {@link Upgrade.prototype.name} */
+    public withName(name: typeof this.name): this {
+        this.name = name;
+        return this;
+    }
+
+    /** @see {@link Upgrade.descriptionSupplier} */
+    public withDescriptionSupplier(descriptionSupplier: typeof this.descriptionSupplier): this {
+        this.descriptionSupplier = descriptionSupplier;
+        return this;
+    }
 
     /**
      * Sets the size or disables the lower cache for the upgrade.
@@ -504,31 +409,12 @@ class Upgrade<TEffectReturnType = unknown> implements StaticClassWithData {
         return this;
     }
 
-    /* oxlint-disable jsdoc/require-param, jsdoc/require-returns */
-    /** @see {@link Upgrade.prototype.name} */
-    public withName(name: typeof this.name): this {
-        this.name = name;
-        return this;
-    }
-
     /** @see {@link Upgrade.maxLevel} */
     public withMaxLevel(maxLevel: typeof this.maxLevel): this {
         this.maxLevel = maxLevel;
 
         // If the lower cache exists, fill it with the new max level
         this.withCacheSize();
-        return this;
-    }
-
-    /** @see {@link Upgrade.effect} */
-    public withEffect(effect: typeof this.effect): this {
-        this.effect = effect;
-        return this;
-    }
-
-    /** @see {@link Upgrade.effectOnAdd} */
-    public withEffectOnAdd(effectOnAdd: typeof this.effectOnAdd): this {
-        this.effectOnAdd = effectOnAdd;
         return this;
     }
 
@@ -566,10 +452,117 @@ class Upgrade<TEffectReturnType = unknown> implements StaticClassWithData {
 
         return this;
     }
+}
 
-    /** @see {@link Upgrade.descriptionSupplier} */
-    public withDescriptionSupplier(descriptionSupplier: typeof this.descriptionSupplier): this {
-        this.descriptionSupplier = descriptionSupplier;
+/**
+ * An upgrade with levels that can be purchased with a currency.
+ * It has effects that can be run when the upgrade is bought or when it is added to the data manager.
+ * @template TEffectReturnType - The return type of the {@link effect} function. Defaults to `unknown`.
+ */
+class Upgrade<TEffectReturnType = unknown> extends Levelable<UpgradeData> {
+    /**
+     * The effect of the upgrade. This runs when the upgrade is bought, and instantly if `runEffectInstantly` is true.
+     * @param level - The current level of the upgrade.
+     * @param upgradeContext - The upgrade object that the effect is being run on.
+     */
+    public effect: (level: Decimal, upgradeContext: this) => TEffectReturnType = () => {
+        // Empty effect placeholder
+        return undefined as unknown as TEffectReturnType;
+    };
+
+    /**
+     * The effect that runs only once when the upgrade is added to the data manager.
+     * @param upgradeContext - The upgrade object that the effect is being run on.
+     */
+    public effectOnAdd: (upgradeContext: this) => TEffectReturnType = () => {
+        // Empty effect placeholder
+        return undefined as unknown as TEffectReturnType;
+    };
+
+    protected override dataSupplier = () => UpgradeData.placeholderUpgradeData;
+
+    /**
+     * The default size of the {@link lowerCache} when it is first created. Can be changed with {@link withCacheSize}.
+     * @default 10000
+     */
+    public static readonly defaultCacheSize = 10000;
+
+    public latestEffectOnAddResult: TEffectReturnType | undefined = undefined;
+    public latestEffectResult: TEffectReturnType | undefined = undefined;
+
+    protected getEffect(): TEffectReturnType {
+        return this.effect(this.level, this);
+    }
+
+    /**
+     * Calls the {@link effect} function with the arguments for this and the currency.
+     */
+    public runEffect(): void {
+        this.latestEffectResult = this.getEffect();
+    }
+
+    protected getEffectOnAdd(): TEffectReturnType {
+        return this.effectOnAdd(this);
+    }
+
+    /**
+     * Calls the {@link runEffectOnAdd} function with the arguments for this and the currency.
+     */
+    public runEffectOnAdd(): void {
+        this.latestEffectOnAddResult = this.getEffectOnAdd();
+    }
+
+    public override onAddToDataManager(dataManager: DataManager, prefix?: string): void {
+        const dataKey = `${prefix ? prefix + "_" : ""}${this.id}`;
+
+        this.dataSupplier = dataManager.setData(dataKey, new UpgradeData());
+
+        // Populate the cache if it hasn't been populated yet
+        this.withCacheSize(undefined, true);
+
+        this.runEffectOnAdd();
+    }
+
+    /**
+     * Called when the upgrade data is loaded from the data manager.
+     */
+    public onLoadData(): void {
+        // Run setter method to run protections and other side effects of setting the level.
+        this.level = this.data.level;
+
+        this.runEffect();
+    }
+
+    public override buyMax(calculationResult?: UpgradeCalculationResult): boolean {
+        const result = super.buyMax(calculationResult);
+
+        if (result) {
+            this.runEffect();
+        }
+
+        return result;
+    }
+
+    /**
+     * Buys one upgrade if enough currency is available.
+     * @returns Returns true if enough currency is available and the 1 upgrade is bought, or false if there is not enough currency.
+     */
+    public buyOne(): boolean {
+        return this.buyMax(this.calculate(undefined, this.level.add(Decimal.dOne)));
+    }
+
+    // Chainable setters
+
+    /* oxlint-disable jsdoc/require-param, jsdoc/require-returns */
+    /** @see {@link Upgrade.effect} */
+    public withEffect(effect: typeof this.effect): this {
+        this.effect = effect;
+        return this;
+    }
+
+    /** @see {@link Upgrade.effectOnAdd} */
+    public withEffectOnAdd(effectOnAdd: typeof this.effectOnAdd): this {
+        this.effectOnAdd = effectOnAdd;
         return this;
     }
     /* oxlint-enable jsdoc/require-param, jsdoc/require-returns */
@@ -665,5 +658,5 @@ class SkillNode<TEffectReturnType = unknown> extends Upgrade<TEffectReturnType> 
     }
 }
 
-export { SkillNode, Upgrade, UpgradeData };
+export { Levelable, SkillNode, Upgrade, UpgradeData };
 export type { SkillRequirement, UpgradeCalculationResult };

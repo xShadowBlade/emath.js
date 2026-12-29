@@ -2,7 +2,7 @@ import { Decimal } from "../E/e";
 import { Currency } from "./Currency";
 import { calculateInverseFunction, InverseFunctionApproxResult } from "./numericalAnalysis/inverseFunction";
 import { calculateSum } from "./numericalAnalysis/sum";
-import { Upgrade } from "./Upgrade";
+import { Levelable } from "./Upgrade";
 import { CachedUpgradeLookupMode, LowerCachedUpgradeLookup } from "./UpgradeCostTreeMap";
 
 type UpgradeCostBounds = [minLevel: Decimal, maxLevel: Decimal];
@@ -14,7 +14,7 @@ class UpgradeCost {
     /**
      * The upgrade that this cost is associated with.
      */
-    protected upgrade?: Upgrade;
+    protected upgrade?: Levelable<any>;
 
     /**
      * The currency that is being costed.
@@ -277,7 +277,7 @@ class UpgradeCost {
         return result.lowerBound.floor().clamp(this.upgrade?.defaultLevel ?? Decimal.dZero, endLevel);
     }
 
-    public withUpgrade(upgrade: Upgrade<any>): this {
+    public withUpgrade(upgrade: Levelable<any>): this {
         this.upgrade = upgrade;
         return this;
     }

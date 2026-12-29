@@ -236,29 +236,10 @@ class DecimalOrdinality {
      * @returns The rank of the given {@link Decimal}.
      */
     public static decimalToRank(decimal: Decimal): bigint {
-        // let baseRank =
-        //     // Offset by negative mag space cardinality to make room for small numbers
-        //     DecimalOrdinality.NEGATIVE_MAG_SPACE_CARDINALITY +
-        //     // Add ordinality of layers
-        //     (decimal.layer !== 0
-        //         ? // If its negative mag, subtract ordinality of layers instead since negative mag is reversed (more negative mag = decreasing rank)
-        //           BigInt(Math.sign(decimal.mag)) *
-        //           // Get number of layers (= rank since layer 0 doesn't count) * number of mags per layer = number of mags in all previous layers
-        //           (DecimalOrdinality.decimalLayerToRank(decimal) *
-        //               DecimalOrdinality.DECIMAL_MAG_SPACE_CARDINALITY_LAYER_ABOVE_0 +
-        //               (decimal.layer > 0 && decimal.mag > 0
-        //                   ? DecimalOrdinality.DECIMAL_MAG_SPACE_CARDINALITY_LAYER_0
-        //                   : 0n))
-        //         : // If its layer 0, no need to add ordinality of layers (no previous layers to count)
-        //           0n) +
-        //     // Add ordinality of mag within layer
-        //     DecimalOrdinality.decimalMagToRank(decimal);
-
         let baseRank = DecimalOrdinality.NEGATIVE_MAG_SPACE_CARDINALITY + DecimalOrdinality.decimalMagToRank(decimal);
 
         // Case -1: Negative mag (layer > 0 also)
         if (decimal.layer > 0 && decimal.mag < 0) {
-            // baseRank -= DecimalOrdinality.decimalLayerToRank(decimal) * DecimalOrdinality.DECIMAL_MAG_SPACE_CARDINALITY_LAYER_ABOVE_0;
             baseRank -= DecimalOrdinality.layerRankToGlobalRankOffset(DecimalOrdinality.decimalLayerToRank(decimal));
         }
 
@@ -269,9 +250,6 @@ class DecimalOrdinality {
 
         // Case 1: Layer > 0 and mag > 0
         if (decimal.layer > 0 && decimal.mag > 0) {
-            // baseRank +=
-            //     DecimalOrdinality.decimalLayerToRank(decimal) * DecimalOrdinality.DECIMAL_MAG_SPACE_CARDINALITY_LAYER_ABOVE_0 +
-            //     DecimalOrdinality.DECIMAL_MAG_SPACE_CARDINALITY_LAYER_0;
             baseRank +=
                 DecimalOrdinality.layerRankToGlobalRankOffset(DecimalOrdinality.decimalLayerToRank(decimal)) +
                 DecimalOrdinality.DECIMAL_MAG_SPACE_CARDINALITY_LAYER_0;
@@ -448,18 +426,24 @@ class DecimalOrdinality {
 // console.log(`Target Cardinality: ${targetCardinality}`);
 
 // Benchmark
-// const benchTestA = new Decimal(3);
+// const benchTestA = new Decimal(312342);
 // const benchTestB = new Decimal("1e1000");
 // const iterations = 5_000_000;
 
 // // Warm up
 // for (let i = 0; i < 10000; i++) {
-//     DecimalOrdinality.rankSpaceAverage(benchTestA, benchTestB);
+//     // DecimalOrdinality.decimalToRank(benchTestA);
+//     // DecimalOrdinality.decimalToRank(benchTestB);
+//     // DecimalOrdinality.rankSpaceAverage(benchTestA, benchTestB);
+//     DecimalOrdinality.float64ToInt64(benchTestA.mag);
 // }
 
 // performance.mark("rankSpaceAverage-start");
 // for (let i = 0; i < iterations; i++) {
-//     DecimalOrdinality.rankSpaceAverage(benchTestA, benchTestB);
+//     // DecimalOrdinality.decimalToRank(benchTestA);
+//     // DecimalOrdinality.decimalToRank(benchTestB);
+//     // DecimalOrdinality.rankSpaceAverage(benchTestA, benchTestB);
+//     DecimalOrdinality.float64ToInt64(benchTestA.mag);
 // }
 // performance.mark("rankSpaceAverage-end");
 // let measureRankSpace = performance.measure(
@@ -471,12 +455,12 @@ class DecimalOrdinality {
 // console.log(`${measureRankSpace.name}: ${measureRankSpace.duration}ms`);
 
 // for (let i = 0; i < 10000; i++) {
-//     mean(benchTestA, benchTestB);
+//     decimalMagDifference(benchTestA, benchTestB);
 // }
 
 // performance.mark("mean-start");
 // for (let i = 0; i < iterations; i++) {
-//     mean(benchTestA, benchTestB);
+//     decimalMagDifference(benchTestA, benchTestB);
 // }
 // performance.mark("mean-end");
 // let measureMean = performance.measure(
